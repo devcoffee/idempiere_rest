@@ -1,13 +1,13 @@
 name: idempiere_rest
 description: A useful dart client to facilitate the consume idempiere rest API
-version: 1.0.2
+version: 1.1.0
 repository: https://github.com/devcoffee/idempiere_rest
 
 environment:
-  sdk: ">=2.18.0 <3.19.0"
+  sdk: ^3.4.0
 
 dependencies: 
-  http: ^1.2.1
+  http: ^1.5.0
 
 dev_dependencies:
   lints: ^3.0.0
