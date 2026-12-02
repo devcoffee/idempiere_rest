@@ -15,4 +15,5 @@ export 'src/operators.dart';
 export 'src/organization_model.dart';
 export 'src/process_summary.dart';
 export 'src/role_model.dart';
+export 'src/session.dart';
 export 'src/warehouse_model.dart';

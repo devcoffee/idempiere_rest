@@ -77,6 +77,63 @@ For a complete example, including the Normal log-in and the query options in get
 
 See the official documentation for more details about the parameters.
 
+### Timeouts
+
+Every request is aborted after a timeout and throws a `TimeoutException`
+(15 s to connect and 60 s per request by default):
+
+```dart
+IdempiereClient().configure(
+    connectTimeout: const Duration(seconds: 10),
+    requestTimeout: const Duration(seconds: 30));
+
+// A long process gets its own limit
+await IdempiereClient().runProcess("/processes/my-process",
+    params: {...}, timeout: const Duration(minutes: 3));
+```
+
+### Errors
+
+A response that is not successful throws an `APIException` with the HTTP
+status, also when the body is empty or not JSON:
+
+```dart
+try {
+  await IdempiereClient().post("/models/c_order", order);
+} on APIException catch (e) {
+  if (e.isTransient) {
+    // 408, 429, 502, 503 or 504: try again later
+  }
+  print("${e.statusCode}: ${e.message}");
+}
+```
+
+### Reusing a session (no new login)
+
+Save the session and restore it when the app starts again. When the token has
+expired, the client refreshes it with the refresh token on the first `401` and
+repeats the request.
+
+```dart
+// Save it whenever it changes (the refresh token is rotated on every refresh)
+IdempiereClient().onSessionChanged =
+    (session) => storage.write("session", jsonEncode(session.toStorage()));
+
+// On start-up
+IdempiereClient().setBaseUrl("https://my-server/api/v1");
+final saved = await storage.read("session");
+if (saved != null) {
+  IdempiereClient().restoreSession(Session.fromStorage(jsonDecode(saved)));
+}
+
+// When done
+await IdempiereClient().logout();
+```
+
+If the refresh token is no longer valid (by default 1 day without use, or 1
+week after the login), the request throws `APIException` with status `401`:
+log in again.
+
 ## Contribution
 
 If you find any bugs or have any suggestions, feel free to create an issue or submit a pull request.

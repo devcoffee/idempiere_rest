@@ -10,6 +10,11 @@ class Session extends ModelBase {
   late String token, userName, password;
   late int clientId, roleId;
   String? language;
+
+  /// Token to renew [token] without logging in again (see
+  /// [IdempiereClient.refreshSession]). The server issues a new one on every
+  /// refresh.
+  String? refreshToken;
   int? userId, organizationId, warehouseId;
   bool _isOneStepLogin = false;
   static const String className = "SessionModel";
@@ -17,6 +22,31 @@ class Session extends ModelBase {
   Session(this.token, this.clientId, this.roleId,
       {this.organizationId, this.warehouseId, this.language})
       : super({});
+
+  /// Restores a session saved with [toStorage], to be given to
+  /// [IdempiereClient.restoreSession].
+  factory Session.fromStorage(Map<String, dynamic> map) {
+    return Session(map['token'], map['clientId'], map['roleId'],
+        organizationId: map['organizationId'],
+        warehouseId: map['warehouseId'],
+        language: map['language'])
+      ..userId = map['userId']
+      ..refreshToken = map['refreshToken'];
+  }
+
+  /// What is needed to restore this session later (JSON-encodable), without
+  /// the user name and password. Keep it in secure storage: the tokens give
+  /// access to the account.
+  Map<String, dynamic> toStorage() => {
+        'token': token,
+        'refreshToken': refreshToken,
+        'clientId': clientId,
+        'roleId': roleId,
+        'organizationId': organizationId,
+        'warehouseId': warehouseId,
+        'userId': userId,
+        'language': language,
+      };
 
   Session.oneStepLogin(this.userName, this.password, this.clientId, this.roleId,
       {this.organizationId, this.warehouseId, this.language})
