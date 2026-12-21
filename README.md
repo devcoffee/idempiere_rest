@@ -11,7 +11,12 @@ This package implements some api calls listed in official documentation (https:/
 + Create a PO
 + Remove a PO
 + Update a PO
-+ Processes
++ Processes (also in background, as jobs)
++ idempiere-rest release 14: pagination data, batch requests, attachments,
+  archives, printing, uploads in parts, windows (with dry run), password
+  reset, menu of the role, workflow, info windows, charts, status lines,
+  references, health and administration end points
++ Any other end point through `send` / `requestJson`
 
 ## Usage
 
@@ -133,6 +138,96 @@ await IdempiereClient().logout();
 If the refresh token is no longer valid (by default 1 day without use, or 1
 week after the login), the request throws `APIException` with status `401`:
 log in again.
+
+### Dates (release 14)
+
+Since idempiere-rest release 14, `DateTime` columns come with the offset of
+the server (`2026-12-21T10:00:00-03:00`) and a value sent with `Z` is read
+as UTC. Before release 14 the server answered and read its local time with
+a literal `Z`. Read and write dates with `IdempiereDateTime`:
+
+```dart
+class MOrder extends ModelBase {
+  DateTime? dateOrdered;
+  MOrder(Map<String, dynamic> json) : super(json) {
+    id = json['id'];
+    dateOrdered = IdempiereDateTime.parse(json['DateOrdered']); // local time
+  }
+  @override
+  Map<String, dynamic> toJson() =>
+      {'DateOrdered': IdempiereDateTime.format(dateOrdered!)}; // UTC, "...Z"
+  ...
+}
+
+// For a server before release 14
+IdempiereClient().configure(dateTimeMode: DateTimeMode.legacy);
+
+// Or find out the version of the server (GET /health: 404 before release 14)
+final mode = await IdempiereClient().detectDateTimeMode();
+```
+
+### Pagination
+
+```dart
+final page = await IdempiereClient()
+    .getPage("/models/c_order", (json) => MOrder(json), top: 50, skip: 100);
+print("${page.records.length} of ${page.rowCount} (pages: ${page.pageCount})");
+
+// Every record, page by page
+final all = await IdempiereClient()
+    .getAll("/models/c_tax", JsonRecord.new, orderBy: ["C_Tax_ID"]);
+```
+
+### Batch requests
+
+```dart
+final results = await IdempiereClient().batch([
+  BatchRequest.post("/models/c_bpartner", {"Name": "Acme"},
+      responseAlias: "bp"),
+  BatchRequest.post("/models/c_bpartner_location",
+      {"C_BPartner_ID": BatchRequest.ref("bp"), "C_Location_ID": 109}),
+]); // one transaction: throws BatchException and saves nothing on failure
+```
+
+### Attachments, archives, printing and uploads
+
+```dart
+await IdempiereClient().addAttachment("/models/c_order", 1000, "photo.jpg", bytes);
+final files = await IdempiereClient().getAttachments("/models/c_order", 1000);
+final pdf = (await IdempiereClient().printRecord("/models/c_order", 1000)).reportBytes;
+final link = await IdempiereClient().getArchiveUrl("/models/c_invoice", 1000, 1000123,
+    expiresIn: const Duration(minutes: 10)); // no authentication needed
+
+// Large file in parts (SHA-256 checked by the server), attached to the record
+await IdempiereClient().uploadFile(bytes, "video.mp4",
+    contentType: "video/mp4", tableName: "C_Order", recordId: 1000,
+    onProgress: (sent, total) => print("$sent/$total"));
+```
+
+### Background processes
+
+```dart
+final job = await IdempiereClient().runJob("c_invoice-generate",
+    params: {"DateInvoiced": "2026-12-21"}, notification: JobNotification.notice);
+final state = await IdempiereClient().getJob(job.id); // state.processing
+```
+
+### Other end points
+
+`getMyMenu`, `health`, `getStatusLines`, `getChart`, `getReference`,
+`getInfoWindowRecords`, `getWorkflowActivities` / `approveWorkflowActivity`,
+`getWindowRecords` / `createWindowRecord(save: false)` (dry run),
+`requestPasswordReset` / `verifyPasswordReset` / `completePasswordReset`, and
+any other one with `send` / `requestJson`:
+
+```dart
+final json = await IdempiereClient().requestJson("GET", "/models/c_order",
+    query: {r"$filter": "DocStatus eq 'CO'", r"$top": 5});
+
+// Generate a migration script of the changes (release 14)
+IdempiereClient().configure(
+    defaultHeaders: MigrationScriptHeaders.of("COF #12345 - New column"));
+```
 
 ## Contribution
 
