@@ -1,5 +1,6 @@
+import 'dart:convert';
+
 import 'package:idempiere_rest/idempiere_rest.dart';
-import 'package:test/test.dart';
 
 void main() async {
   // instantiate the singleton idempiere client with the API url
@@ -87,6 +88,57 @@ void main() async {
       params: {'AD_Role_ID': 1000000, 'ResetAccess': 'N'});
 
   print(ps.logs);
+
+  // ---- idempiere-rest release 14 ----
+
+  // Pagination data and every page
+  QueryResult<MBPartner> page = await IdempiereClient().getPage<MBPartner>(
+      "/models/c_bpartner", (json) => MBPartner(json),
+      top: 50);
+  print("${page.records.length} of ${page.rowCount}");
+  List<JsonRecord> allTaxes = await IdempiereClient()
+      .getAll("/models/c_tax", JsonRecord.new, orderBy: ["C_Tax_ID"]);
+  print(allTaxes.length);
+
+  // Several requests in one transaction, the second using the id of the first
+  List<BatchResponse> results = await IdempiereClient().batch([
+    BatchRequest.post(
+        "/models/c_bpartner", {"Name": "Batch BP", "C_BP_Group_ID": 1000000},
+        responseAlias: "bp"),
+    BatchRequest.post("/models/ad_user",
+        {"Name": "Batch contact", "C_BPartner_ID": BatchRequest.ref("bp")}),
+  ]);
+  int bpartnerId = results.first.id!;
+
+  // Attachments, printing and archives
+  await IdempiereClient().addAttachment(
+      "/models/c_bpartner", bpartnerId, "note.txt", utf8.encode("hello"));
+  print(
+      await IdempiereClient().getAttachments("/models/c_bpartner", bpartnerId));
+
+  // Large file in parts, attached to the record at the end
+  UploadInfo upload = await IdempiereClient().uploadFile(
+      List<int>.filled(3 * 1024 * 1024, 0), "big.bin",
+      tableName: "C_BPartner",
+      recordId: bpartnerId,
+      onProgress: (sent, total) => print("$sent/$total"));
+  print(upload.status);
+
+  // Process in background
+  ProcessJob job = await IdempiereClient().runJob("ad_role_accessupdate",
+      params: {'AD_Role_ID': 1000000, 'ResetAccess': 'N'});
+  while ((await IdempiereClient().getJob(job.id)).processing) {
+    await Future.delayed(const Duration(seconds: 2));
+  }
+
+  // Dates: DateTime columns now come with the offset of the server
+  DateTime? created = IdempiereDateTime.parse("2026-12-21T10:00:00-03:00");
+  print(IdempiereDateTime.format(created!)); // 2026-12-21T13:00:00Z
+
+  // Menu of the role
+  print(await IdempiereClient().getMyMenu());
+
+  await IdempiereClient().logout();
 }
 
 class MBPartner extends ModelBase {
