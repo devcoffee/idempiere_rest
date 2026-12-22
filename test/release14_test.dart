@@ -158,13 +158,32 @@ void main() {
       expect(requests.single.headers.containsKey("Authorization"), isFalse);
     });
 
-    test("200, 401 and 503 on /health are release 14", () async {
-      for (final status in [200, 401, 503]) {
+    test("200 and 503 with the health JSON, and 401, are release 14", () async {
+      for (final (status, body) in [
+        (200, '{"status":"UP"}'),
+        (503, '{"status":"DOWN","database":"DISCONNECTED"}'),
+        (401, ""),
+      ]) {
         IdempiereDateTime.mode = DateTimeMode.legacy;
-        routes["GET /health"] = (r) => http.Response("", status);
+        routes["GET /health"] = (r) => http.Response(body, status);
         expect(await IdempiereClient().detectDateTimeMode(),
             DateTimeMode.release14);
         expect(IdempiereDateTime.mode, DateTimeMode.release14);
+      }
+    });
+
+    test("503 or 200 without the health JSON keeps the mode", () async {
+      // Jetty answers 503 in HTML while an older server starts.
+      for (final (status, body) in [
+        (503, "<html><title>Error 503 Service Unavailable</title></html>"),
+        (200, "<html>maintenance</html>"),
+        (200, '{"other":1}'),
+      ]) {
+        IdempiereDateTime.mode = DateTimeMode.legacy;
+        routes["GET /health"] = (r) => http.Response(body, status);
+        await expectLater(IdempiereClient().detectDateTimeMode(),
+            throwsA(isA<APIException>()));
+        expect(IdempiereDateTime.mode, DateTimeMode.legacy);
       }
     });
 

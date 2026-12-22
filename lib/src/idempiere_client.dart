@@ -961,8 +961,8 @@ class IdempiereClient {
   ///
   /// Asks GET `/health`, an end point that only exists from release 14 on:
   /// an older server answers `404` ([DateTimeMode.legacy]); release 14
-  /// answers `200`, `503` or, when it requires a monitoring key, `401`
-  /// ([DateTimeMode.release14]). Without an answer (no network, timeout) it
+  /// answers `200` or `503` with its JSON (`{"status": ...}`) or, when it
+  /// requires a monitoring key, `401` ([DateTimeMode.release14]). Without an answer (no network, timeout) it
   /// throws and the mode is not changed: keep the last mode found (persist
   /// it) and try again later.
   Future<DateTimeMode> detectDateTimeMode(
@@ -972,14 +972,28 @@ class IdempiereClient {
     final DateTimeMode mode;
     if (response.statusCode == HttpStatus.notFound) {
       mode = DateTimeMode.legacy;
-    } else if (const {200, 401, 503}.contains(response.statusCode)) {
+    } else if (response.statusCode == HttpStatus.unauthorized ||
+        (const {200, 503}.contains(response.statusCode) &&
+            _isHealthBody(response.body))) {
       mode = DateTimeMode.release14;
     } else {
-      // A proxy error (502, 504...) says nothing about the version.
+      // A proxy error (502, 504...) or a 503/200 that is not the health JSON
+      // (Jetty while the server starts, a maintenance page) says nothing
+      // about the version.
       throw _error(response);
     }
     if (apply) IdempiereDateTime.mode = mode;
     return mode;
+  }
+
+  /// The body of GET `/health` in release 14: `{"status": "UP", ...}`.
+  static bool _isHealthBody(String body) {
+    try {
+      final json = jsonDecode(body);
+      return json is Map && json.containsKey("status");
+    } on FormatException {
+      return false;
+    }
   }
 
   // ---------------------------------------------------------------------
